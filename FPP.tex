@@ -1,0 +1,308 @@
+\documentclass{beamer}
+\usetheme{Madrid}
+\usecolortheme{seahorse}
+% --------------------------------------------- %
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\usepackage{amsmath, amssymb, bm}
+\usepackage{physics, siunitx}
+\usepackage{hyperref}
+% --------------------------------------------- %
+\usepackage{graphicx}
+\graphicspath{{"./figures/"}}
+\usepackage[section]{placeins}
+\usepackage{subcaption}
+\usepackage[export]{adjustbox}
+\usepackage[table]{xcolor}
+% --------------------------------------------- %
+\usepackage{biblatex}
+\addbibresource{FPP.bib}
+% --------------------------------------------- %
+\sisetup{separate-uncertainty=true, exponent-product=\cdot, range-units=single}
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=cyan}
+
+%Information to be included in the title page:
+\title[Predicting $E_{g}$]{Predicting Semiconductor Band Gaps \\ Using Elemental Properties}
+\author{Nate Jackson}
+\institute[LU]{Lehigh University}
+ 
+%\section{Dataset}               % before DFPT Dataset frame
+%\section{Methodology}           % before Feature Filling frame
+%\section{Models}                % before Model Selection frame
+%\section{Results}               % before Best Model: XGBoost frame
+%\section{Conclusion}            % before Conclusion frame
+
+\begin{document}
+
+\frame{\titlepage}
+% --------------------------------------------- %
+\begin{frame}
+    \frametitle{Table of Contents}
+    \tableofcontents
+\end{frame}
+% --------------------------------------------- %
+\section{Introduction}
+\begin{frame}[t]
+    \frametitle{Introduction}
+    \begin{block}{\huge \textbf{Goal:}}
+    \huge
+    Predict the band gap energy $E_{g}$ of semiconductor and more general materials via elemental properties.
+    \end{block}
+    \begin{itemize}
+    
+        \item Supervised learning with labeled dataset
+        \item Regression task --- predicting a continuous value
+        \item Training data sourced from Density Functional Perturbation Theory (DFPT) calculations.
+    
+    \end{itemize}
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}
+    \frametitle{DFPT Dataset}
+    \begin{block}{\textit{Matminer:} Dielectric Constant Dataset}
+        \begin{columns}
+            \column{.8\textwidth}
+            \begin{table}
+                \vspace{-.73cm}
+                \footnotesize
+                \setlength{\fboxsep}{.05cm}
+                \begin{tabular}{l p{.7\textwidth}}
+                    \hline {\rule{0pt}{2.5ex}} \hspace{-7pt}
+                    \textbf{Feature} & \textbf{Description} \\
+                    \hline {\rule{0pt}{2.5ex}} \hspace{-7pt}
+                    \fcolorbox{red}{white}{band\_gap}          & Measure of material conductivity \\
+                    cif                & Optional structure description string \\
+                    e\_electronic      & Electronic contribution to dielectric tensor \\
+                    e\_total           & Total dielectric tensor (electronic + ionic) \\
+                    formula            & Chemical formula of the material \\
+                    material\_id       & Materials Project ID \\
+                    meta               & Optional metadata descriptor \\
+                    n                  & Refractive index \\
+                    nsites             & Number of atoms in the unit cell \\
+                    poly\_electronic   & Mean eigenvalue of electronic dielectric tensor \\
+                    poly\_total        & Mean eigenvalue of total dielectric tensor \\
+                    poscar             & Optional POSCAR metadata \\
+                    pot\_ferroelectric & Whether the material is potentially ferroelectric \\
+                    space\_group       & Integer specifying crystallographic space group \\
+                    \fcolorbox{red}{white}{structure}          & pandas Series defining material structure \\
+                    volume             & Unit cell volume (\si{\angstrom\cubed}) \\
+                \end{tabular}
+            \end{table}
+            \column{.2\textwidth}
+Petousis et al.\ \cite{Petousis2017}. We collect only two columns from this dataset. 
+       \end{columns}
+    \end{block}
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}
+    \begin{itemize}
+        \item The Refractive index $n$ and the band gap $E_{g}$ are derived quantities steming from the DFPT's Dielectric Tensor. 
+    \end{itemize}
+    \frametitle{DFPT}
+    \begin{figure}[h]
+        \centering
+        \includegraphics[width=0.7\textwidth]{./figures/DFPT_graph.png}
+        \caption{DFPT Calculation Dependency Tree \cite{Petousis2017}}
+    \end{figure}
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}
+    \frametitle{Classical Models}
+    It's a good idea to check how well DFPT agrees with some classical models.
+    \begin{columns}
+        \column{.5\textwidth}
+        \begin{itemize}
+            \item DFPT methods are known to underestimate the band gap.        
+        \end{itemize} 
+        \begin{figure}[b]
+            \includegraphics[width=1\textwidth]{"./figures/moss_check.png"}
+            \caption{$\text{DFPT\_data["n"]}^{4} \cdot \SI{95}{\eV}$}
+        \end{figure}
+        \column{.5\textwidth}
+        \vspace{-.77cm}
+        \begin{block}{Classical Models}
+            \textbf{Ravindra:}  $n = 4.16 - 1.12E_{g} + 0.31E_{g}^{2} - 0.08E_{g}^{3}$ \\
+            \textbf{Moss:}  $n^{4} E_{g} = \SI{95}{\eV}$ \\
+            \textbf{Penn:}      $\varepsilon(0) \approx 1 + \left( \hbar \omega_p / E_g \right)^2$
+        \end{block}
+        \begin{itemize}
+            \item DFPT has a tendency to overestimate($\approx 25\%$) the dielectric constant relative to experimentally measured values.
+        \end{itemize}
+    \end{columns}
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}
+    \frametitle{Feature Filling}
+    \section{Methodology}
+    We utilize Magpie \cite{Ward_2016}, an extensive datasets of materials properties, to convert \fcolorbox{red}{white}{structure} into usable numeric features. 
+    \begin{figure}[htpb]
+        \centering
+        \includegraphics[width=.8\textwidth]{./figures/top_4_features.png}
+        \caption{Top four features (post-conversion)}
+        \label{fig:-figures-top_4_features-png}
+    \end{figure}
+    \vspace{-.5cm}
+    \begin{itemize}
+        \item Magpie replaces structural information with elemental properties. 
+    \end{itemize}
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}
+    \frametitle{Lossy Conversion?}
+    \begin{itemize}
+        \item At first glance it might seem like we are losing a significant amount of information by omitting any feature with spatial dependence. However previous result finds that:
+    \end{itemize}
+    \begin{block}{Figure 5. from Petousis et al.\ \cite{Petousis2017}}
+        \begin{columns}[c]
+            \column{.5\textwidth}
+            \raggedright
+            \includegraphics[width=\linewidth]{"./figures/Screenshot from 2026-05-06 09-17-14.png"}
+            \column{.45\textwidth}
+            \hspace{-3cm}
+            \begin{itemize}
+                \item There appears to be no trend between the refractive index/band gap inverse relationship and the crystal system that the material belongs to.
+            \end{itemize}
+        \end{columns}
+    \end{block}
+    We still lose some information with this transformation.
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}[t]
+    \frametitle{Magpie Transformation}
+    \begin{block}{
+            \textbf{Pymatgen Object (BaTiO\textsubscript{3})}\\[6pt]
+}
+As an example, we choose a single instance from the DFPT dataset.
+        	
+    \end{block}
+\vspace{.3cm}
+    \begin{columns}[c]
+        \column{0.42\textwidth}
+        \centering
+            \textbf{Lattice:} $a=b=c=4.01$\,\AA,\ $\alpha=\beta=\gamma=90°$\\[6pt]
+            \textbf{Sites:}\\[2pt]
+            $\begin{pmatrix}
+                \text{Ba} & 0.0 & 0.0 & 0.0 \\
+                \text{Ti} & 0.5 & 0.5 & 0.5 \\
+                \text{O}  & 0.5 & 0.5 & 0.0 \\
+                \text{O}  & 0.5 & 0.0 & 0.5 \\
+                \text{O}  & 0.0 & 0.5 & 0.5 \\
+            \end{pmatrix}$
+
+        \column{0.08\textwidth}
+            \centering
+            \Huge$\rightarrow$\\
+
+        \column{0.50\textwidth}
+            \centering
+            \textbf{132 Numerical Features}\\[6pt]
+            \small
+            $\begin{array}{lr}
+                \hline
+                \text{Feature} & \text{Value} \\
+                \hline
+                \text{mean Electronegativity}   & 2.73 \\
+                \text{range Electronegativity}  & 2.55 \\
+                \text{mean AtomicRadius}        & 1.12 \\
+                \text{mean NValence}            & 3.60 \\
+                \text{range NValence}           & 4.00 \\
+                \text{mean GSvolume\_pa}        & 24.3 \\
+                \text{mean MendeleevNumber}     & 61.4 \\
+                \vdots & \vdots \\
+                \hline
+            \end{array}$
+    \end{columns}
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}[t]
+    \frametitle{Model Selection}
+    \section{Models}
+    \begin{block}{Models trained}
+        \begin{itemize}
+            \small
+            \item Stochastic Gradient Descent Regressor (SGD)
+            \item Gradient Boosting Regressor (GBR)
+            \item Extreme Gradient Boosting Regressor (XGBoost)
+            \item Multilayer Perceptron Neural Network (MLP)
+        \end{itemize}
+    \end{block}
+    \begin{figure}
+        \centering
+        \includegraphics[width=0.49\textwidth]{"./figures/feature_importance.png"}
+        \includegraphics[width=0.5\textwidth]{"./figures/band_gap_distribution.png"}
+    \end{figure}
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}[t]
+    \frametitle{Best Model: XGBoost}
+    \section{Results}
+    \begin{block}{XGBoost}
+    \begin{columns}[t]
+        \column{0.48\textwidth}
+            \centering
+            \textbf{XGD Plot}\\[4pt]
+            \includegraphics[width=\linewidth]{"./figures/xgb_parity.png"}
+
+        \column{0.48\textwidth}
+            \centering
+            \vspace{.43cm}
+            \textbf{Learning Curve}\\[4pt]
+            \includegraphics[width=1\linewidth]{"./figures/xgd_learning_curve.png"}
+    \end{columns}
+    \end{block}
+    \begin{itemize}
+        \item Gridsearch, and manual tuning was used to try and reduce the amount of overfitting. Future work is needed.
+    \end{itemize}
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}
+    \frametitle{Other Models}
+    \begin{columns}
+        \column{.48\textwidth}
+        \begin{block}{MLP Network}
+            \begin{figure}[htpb]
+                \includegraphics[width=0.86\textwidth]{"./figures/MLP_network.png"}
+            \end{figure}
+        \end{block}
+        \column{.48\textwidth}
+        \begin{block}{MLP: Learning Curve}
+            \begin{figure}[htpb]
+                \includegraphics[width=0.7\textwidth]{"./figures/MLP_learning_curve.png"}
+            \end{figure}	
+        \end{block}
+        \begin{block}{GB: Learning Curve}
+            \begin{figure}[htpb]
+                \includegraphics[width=0.7\textwidth]{"./figures/gb_learning_curve.png"}
+            \end{figure}	
+        \end{block}
+    \end{columns} 
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}
+    \vspace{-.23cm}
+    \frametitle{Conclusion}
+    \begin{block}{Summary}
+        \begin{itemize}
+            \item Band gap energies were predicted from DFPT-derived crystal structure features
+            \item Magpie provided elemental data for each instance
+            \item Four models were trained and evaluated: SGD, GBR, XGBoost, and MLP
+            \item Best Feature: \textit{maximum NpValenc}, which is the largest number of $p$-shell valence electrons. Elements with a high number of $p$-valence electrons are typically highly electronegative, allowing for possible high electronegativity differences between atoms in a compound, leading to more ionic bonding which reduces orbital overlap and results in a wider band gap energy.
+        \end{itemize}
+    \end{block}
+    \vspace{-.17cm}
+    \begin{block}{Future Work}
+        \begin{itemize}
+            \small
+            \item The transformation of structure removes unit cell information. Recovering part of structure (Sites) could provide another usable feature.
+        \end{itemize}
+    \end{block}
+\end{frame}
+% --------------------------------------------- %
+\begin{frame}
+    \frametitle{Final Slide}
+    \begin{center}
+        \vspace{1cm}
+        {\Large Questions?}\\[1em]
+    \end{center}
+\end{frame}
+\end{document}
